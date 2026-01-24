@@ -187,6 +187,12 @@ export default function MarkdownItMagicLink(md: MarkdownIt, options: MarkdownItM
 }
 
 /**
+ * 与包名一致的别名导出（不破坏旧命名兼容性）。
+ */
+export const MarkdownItGitHubMentionCard = MarkdownItMagicLink
+export type MarkdownItGitHubMentionCardOptions = MarkdownItMagicLinkOptions
+
+/**
  * GitHub 用户信息接口
  */
 export interface GitHubUserInfo {

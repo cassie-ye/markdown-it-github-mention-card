@@ -3,6 +3,7 @@
 .idea
 *.log
 *.tgz
+_tmp_*
 coverage
 dist
 lib-cov

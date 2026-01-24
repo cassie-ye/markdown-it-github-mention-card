@@ -1,20 +1,22 @@
 {
-  "name": "markdown-it-magic-link",
+  "name": "markdown-it-github-mention-card",
   "type": "module",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "packageManager": "pnpm@8.15.6",
-  "description": "Makes links and `@mentions` in markdown beautiful and interactive.",
-  "author": "Anthony Fu <anthonyfu117@hotmail.com>",
+  "description": "GitHub @mention hover cards for markdown-it.",
+  "author": "cassie-ye",
   "license": "MIT",
-  "funding": "https://github.com/sponsors/antfu",
-  "homepage": "https://github.com/antfu/markdown-it-magic-link#readme",
+  "homepage": "https://github.com/cassie-ye/markdown-it-github-mention-card#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/antfu/markdown-it-magic-link.git"
+    "url": "git+https://github.com/cassie-ye/markdown-it-github-mention-card.git"
   },
-  "bugs": "https://github.com/antfu/markdown-it-magic-link/issues",
+  "bugs": "https://github.com/cassie-ye/markdown-it-github-mention-card/issues",
   "keywords": [
-    "markdown-it"
+    "markdown-it",
+    "github",
+    "mention",
+    "hover-card"
   ],
   "sideEffects": false,
   "exports": {

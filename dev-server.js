@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
 /**
- * 开发服务器 - 用于实时调试 markdown-it-magic-link 插件
+ * 开发服务器 - 用于实时调试 markdown-it-github-mention-card 插件
  * 使用方法: node dev-server.js 或 pnpm dev:server
  */
 
