@@ -2,8 +2,6 @@
 
 一个 `markdown-it` 插件：把 `{@username}` 渲染成 GitHub 用户链接，并在浏览器里鼠标悬停时显示用户信息卡片。
 
-> 注意：悬停卡片功能依赖浏览器 DOM。你需要在把渲染后的 HTML 插入页面后手动调用 `initHoverCard()`（每次内容更新后也要再调用一次）。
-
 ## 安装
 
 ```bash
@@ -63,3 +61,4 @@ pnpm dev:server
 ## License
 
 [MIT](./LICENSE)
+
