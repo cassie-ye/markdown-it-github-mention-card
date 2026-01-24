@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>markdown-it-magic-link 开发调试</title>
+  <script src="https://cdn.jsdelivr.net/npm/markdown-it@14/dist/markdown-it.min.js"></script>
+  <script type="module">
+    // 从源码导入（通过 Vite 开发服务器） 
+    // 如果直接打开文件，会使用构建后的版本
+    let MarkdownItMagicLink, initGithubCardHover, initHoverCard
+    let md = null
+    
+    // GitHub Token（用户需要自己设置）
+    let githubToken = ''
+    
+    const defaultMarkdown = [
+      '# markdown-it-magic-link 试用',
+      '',
+      '将鼠标移动到 GitHub 用户链接上查看信息卡片：',
+      '',
+      '{@antfu}',
+      '{@cassie-ye}',
+      '{@antfu|Anthony Fu}',
+      '{@antfu|Anthony Fu|https://github.com/antfu?tab=repositories}',
+      '',
+      '其他链接：',
+      '{VueUse|https://vueuse.org}',
+      '{https://github.com}',
+      '{Google|https://google.com}',
+    ].join('\n')
+    
+    function renderMarkdown() {
+      const markdownRenderedEl = document.getElementById('markdownRendered')
+      const markdownHtmlCodeEl = document.getElementById('markdownHtmlCode')
+      const statusEl = document.getElementById('status')
+      const markdownInput = document.getElementById('markdownInput')
+      
+      if (!md) {
+        // 如果模块未加载，显示错误信息
+        markdownRenderedEl.innerHTML = '<p style="color: red;">❌ 插件未加载，请使用 pnpm dev:server 启动开发服务器</p>'
+        markdownHtmlCodeEl.textContent = '插件未加载'
+        if (statusEl) {
+          statusEl.className = 'status error'
+          statusEl.textContent = '❌ 插件加载失败'
+        }
+        return
+      }
+      
+      try {
+        const markdownText = markdownInput ? markdownInput.value : defaultMarkdown
+        const html = md.render(markdownText)
+        
+        markdownRenderedEl.innerHTML = html
+        markdownHtmlCodeEl.textContent = html
+        
+        // 初始化悬停卡片功能
+        if (initHoverCard) {
+          setTimeout(() => {
+            initHoverCard()
+          }, 100)
+        }
+        
+        // 初始化 GitHub 卡片悬停功能
+        if (initGithubCardHover) {
+          setTimeout(() => {
+            initGithubCardHover()
+          }, 100)
+        }
+        
+        if (statusEl) {
+          statusEl.className = 'status success'
+          statusEl.textContent = '✅ 插件已加载并渲染成功'
+        }
+      } catch (e) {
+        markdownRenderedEl.innerHTML = `<p style="color: red;">❌ 渲染错误: ${e.message}</p>`
+        markdownHtmlCodeEl.textContent = `错误: ${e.message}`
+        if (statusEl) {
+          statusEl.className = 'status error'
+          statusEl.textContent = `❌ 渲染错误: ${e.message}`
+        }
+        console.error('渲染错误:', e)
+      }
+    }
+    
+    async function initPlugin() {
+      try {
+        // 尝试从源码导入（需要 Vite 服务器）
+        const module = await import('./src/index.ts?t=' + Date.now())
+        MarkdownItMagicLink = module.default
+        initGithubCardHover = module.initGithubCardHover
+        initHoverCard = module.initHoverCard
+        console.log('✅ 从源码加载（开发模式）')
+        
+        // 创建markdown-it 实例
+        md = window.markdownit()
+        // 使用MarkdownItMagicLink插件，传入 GitHub token
+        md.use(MarkdownItMagicLink, {
+          githubToken: githubToken || undefined,
+        })
+        
+        // 如果 DOM 已经加载，立即渲染
+        if (document.readyState === 'loading') {
+          window.addEventListener('DOMContentLoaded', renderMarkdown)
+        } else {
+          renderMarkdown()
+        }
+      } catch (e) {
+        // 回退到构建后的版本
+        console.warn('⚠️ 无法从源码加载，请使用 pnpm dev:server 启动开发服务器')
+        console.warn('或者先运行 pnpm build 构建项目')
+        console.error('导入错误:', e)
+        
+        // 即使导入失败，也尝试渲染（显示错误信息）
+        if (document.readyState === 'loading') {
+          window.addEventListener('DOMContentLoaded', renderMarkdown)
+        } else {
+          renderMarkdown()
+        }
+      }
+    }
+    
+    function applyTokenAndRender() {
+      const tokenInput = document.getElementById('githubTokenInput')
+      if (tokenInput)
+        githubToken = tokenInput.value.trim()
+
+      if (MarkdownItMagicLink) {
+        md = window.markdownit()
+        md.use(MarkdownItMagicLink, {
+          githubToken: githubToken || undefined,
+        })
+        renderMarkdown()
+      }
+    }
+
+    // 初始化插件
+    initPlugin()
+    
+    // 初始化输入框与按钮事件
+    if (document.readyState === 'loading') {
+      window.addEventListener('DOMContentLoaded', () => {
+        const markdownInput = document.getElementById('markdownInput')
+        if (markdownInput && !markdownInput.value)
+          markdownInput.value = defaultMarkdown
+        
+        const applyBtn = document.getElementById('applyTokenBtn')
+        if (applyBtn)
+          applyBtn.addEventListener('click', applyTokenAndRender)
+        
+        const renderBtn = document.getElementById('renderBtn')
+        if (renderBtn)
+          renderBtn.addEventListener('click', renderMarkdown)
+      })
+    } else {
+      const markdownInput = document.getElementById('markdownInput')
+      if (markdownInput && !markdownInput.value)
+        markdownInput.value = defaultMarkdown
+      
+      const applyBtn = document.getElementById('applyTokenBtn')
+      if (applyBtn)
+        applyBtn.addEventListener('click', applyTokenAndRender)
+      
+      const renderBtn = document.getElementById('renderBtn')
+      if (renderBtn)
+        renderBtn.addEventListener('click', renderMarkdown)
+    }
+    
+    // 监听文件变化（开发时，如果使用 Vite HMR）
+    if (import.meta.hot) {
+      import.meta.hot.accept('./src/index.ts', async () => {
+        console.log('🔄 代码已更新，重新加载...')
+        try {
+          const module = await import('./src/index.ts?t=' + Date.now())
+          MarkdownItMagicLink = module.default
+          initGithubCardHover = module.initGithubCardHover
+          initHoverCard = module.initHoverCard
+          
+          md = window.markdownit()
+          // 获取最新的 token
+          const tokenInput = document.getElementById('githubTokenInput')
+          if (tokenInput) {
+            githubToken = tokenInput.value.trim()
+          }
+          md.use(MarkdownItMagicLink, {
+            githubToken: githubToken || undefined,
+          })
+          renderMarkdown()
+        } catch (e) {
+          console.error('重新加载失败:', e)
+          renderMarkdown()
+        }
+      })
+    }
+  </script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 20px;
+      line-height: 1.6;
+      background: #f5f5f5;
+    }
+    .container {
+      background: white;
+      padding: 30px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+      margin-bottom: 20px;
+    }
+    h1 {
+      color: #333;
+      border-bottom: 2px solid #1fa669;
+      padding-bottom: 10px;
+    }
+    .markdown-output {
+      position: relative;
+      margin-top: 15px;
+      padding: 15px;
+      background: white;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+    }
+    .markdown-magic-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      background: #f0f0f0;
+      border-radius: 4px;
+      text-decoration: none;
+      color: #333;
+      transition: all 0.2s;
+      margin: 0 2px;
+    }
+    .markdown-magic-link:hover {
+      background: #e0e0e0;
+      transform: translateY(-1px);
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+    .markdown-magic-card {
+      display: none;
+      position: absolute;
+      z-index: 1000;
+      margin-top: 5px;
+      padding: 15px;
+      background-color: #fff;
+      border: 1px solid #e0e0e0;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+      min-width: 300px;
+      max-width: 400px;
+    }
+    .markdown-magic-link-image {
+      width: 16px;
+      height: 16px;
+      background-size: contain;
+      background-repeat: no-repeat;
+      background-position: center;
+      border-radius: 2px;
+      flex-shrink: 0;
+      display: inline-block;
+    }
+    .markdown-magic-card__1 {
+      display: flex;
+      gap: 15px;
+      align-items: flex-start;
+    }
+    .markdown-magic-card__1-img {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .markdown-magic-card__1-name {
+      font-size: 18px;
+      font-weight: 600;
+      color: #333;
+      margin-bottom: 4px;
+    }
+    pre {
+      background: #f4f4f4;
+      padding: 15px;
+      border-radius: 4px;
+      overflow-x: auto;
+      font-size: 12px;
+    }
+    .status {
+      padding: 10px;
+      border-radius: 4px;
+      margin-bottom: 15px;
+    }
+    .status.success {
+      background: #d4edda;
+      color: #155724;
+      border: 1px solid #c3e6cb;
+    }
+    .status.error {
+      background: #f8d7da;
+      color: #721c24;
+      border: 1px solid #f5c6cb;
+    }
+    .test-section {
+      margin-top: 20px;
+      padding: 15px;
+      background: #f9f9f9;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+    }
+    .input-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 8px 16px;
+      background: #1fa669;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .btn.secondary {
+      background: #6c757d;
+    }
+    .markdown-input {
+      width: 100%;
+      min-height: 120px;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+    .test-section h4 {
+      margin-top: 0;
+      color: #333;
+    }
+    .test-section p {
+      margin: 5px 0;
+    }
+    .test-section img {
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🔧 markdown-it-magic-link 开发调试</h1>
+    <div id="status" class="status success">✅ 插件已加载</div>
+    <div class="markdown-output">
+      <h3>渲染结果：</h3>
+      <div id="markdownRendered"></div>
+      <h3>生成的 HTML 代码：</h3>
+      <pre id="markdownHtmlCode"></pre>
+    </div>
+    <div class="test-section">
+      <h3>🚀 试用设置</h3>
+      <p style="margin: 5px 0 12px 0; color: #666;">
+        1) 输入 GitHub Token → 2) 点击「应用并渲染」→ 3) 鼠标移到 GitHub 用户链接上查看信息卡片
+      </p>
+      <div style="margin-bottom: 12px;">
+        <label for="githubTokenInput" style="display: block; margin-bottom: 5px; font-weight: 600;">
+          GitHub Personal Access Token:
+        </label>
+        <div class="input-row">
+          <input 
+            type="password" 
+            id="githubTokenInput" 
+            placeholder="输入你的 GitHub Token（必填，用于获取用户信息）"
+            style="flex: 1; min-width: 260px; padding: 8px; border: 1px solid #ddd; border-radius: 4px; font-family: monospace;"
+          />
+          <button id="applyTokenBtn" class="btn">应用并渲染</button>
+        </div>
+        <p style="margin-top: 5px; font-size: 12px; color: #666;">
+          获取 Token: <a href="https://github.com/settings/tokens" target="_blank">https://github.com/settings/tokens</a>
+          <br>
+          如果不提供 token，可能会遇到 API 速率限制（403 错误）
+        </p>
+      </div>
+      <div>
+        <label for="markdownInput" style="display: block; margin-bottom: 5px; font-weight: 600;">
+          Markdown 内容（可修改）：
+        </label>
+        <textarea id="markdownInput" class="markdown-input"></textarea>
+        <div style="margin-top: 8px;">
+          <button id="renderBtn" class="btn secondary">仅渲染</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <script>
+    // 错误处理
+    window.addEventListener('error', (e) => {
+      const statusEl = document.getElementById('status')
+      statusEl.className = 'status error'
+      statusEl.textContent = `❌ 错误: ${e.message}`
+      console.error('错误详情:', e)
+    })
+    
+    // 控制台提示
+    console.log('%c🔧 开发模式', 'color: #1fa669; font-size: 16px; font-weight: bold;')
+    console.log('修改 src/index.ts 后刷新页面即可看到效果')
+    console.log('或者使用 pnpm dev 启动开发服务器')
+  </script>
+</body>
+</html>

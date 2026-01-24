@@ -20,23 +20,24 @@ export interface MagicLinkHandler {
   postprocess?: (parsed: ResolvedMagicLink) => ResolvedMagicLink | void
 }
 
-export interface MagicLinkHandlerLinkOptions {
-  /**
-   * Map of link names to URLs. Case-sensitive.
-   *
-   * For example, `{ 'Google': 'https://google.com' }` will allow you to use `{Google}` in your markdown without specifying the URL
-   */
-  linksMap?: Record<string, string | { link: string, imageUrl?: string }>
-}
-
-export interface MarkdownItMagicLinkOptions extends MagicLinkHandlerLinkOptions {
+export interface MarkdownItMagicLinkOptions {
   handlers?: MagicLinkHandler[]
 
   /**
    * Array of RegExp and string pairs to override the default image URL
    */
   imageOverrides?: [RegExp | string, string][]
+
+  /**
+   * GitHub Personal Access Token for API requests
+   * If provided, will be used to authenticate GitHub API calls
+   * Get your token from: https://github.com/settings/tokens
+   */
+  githubToken?: string
 }
+
+// 模块级别的 GitHub token 存储
+let globalGitHubToken: string | undefined
 
 const GITHUB_SPECIAL_ROUTES = [
   'settings',
@@ -47,152 +48,6 @@ const GITHUB_SPECIAL_ROUTES = [
   'sponsors',
   'notifications',
 ]
-
-export function handlerLink(options?: MagicLinkHandlerLinkOptions): MagicLinkHandler {
-  return {
-    name: 'link',
-    handler(content: string) {
-      const parts = content.split('|').map(i => i.trim())
-      let text = parts[0]
-      let url: string | undefined = parts.length > 1
-        ? parts[1]
-        : undefined
-      const type = 'link'
-      let imageUrl: string | undefined
-
-      let linkDefaults = text ? options?.linksMap?.[text] : undefined
-      if (typeof linkDefaults === 'string')
-        linkDefaults = { link: linkDefaults }
-
-      url ||= linkDefaults?.link || parts[0]
-      imageUrl ||= linkDefaults?.imageUrl
-
-      if (!url?.match(/^https?:\/\//))
-        return false
-
-      text ||= url.replace(reHtmlProtocol, '')
-      imageUrl ||= `https://favicon.yandex.net/favicon/${new URL(url || '').hostname}`
-
-      return {
-        text,
-        link: url,
-        type,
-        imageUrl,
-      }
-    },
-  }
-}
-
-// 通过爬取 GitHub 用户页面获取信息（避免 API 速率限制）
-export async function getGithubInfosByUsername(username: string) {
-  const url = `https://github.com/${username}`
-
-  try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Accept: 'text/html',
-      },
-    })
-
-    if (!response.ok)
-      throw new Error(`GitHub 页面错误: ${response.status} ${response.statusText}`)
-
-    const html = await response.text()
-
-    // 解析 HTML 提取用户信息
-    // 注意：在 Node.js 环境中需要使用其他解析库，这里假设在浏览器环境
-    const parser = typeof DOMParser !== 'undefined' ? new DOMParser() : null
-    if (!parser) {
-      // 如果不在浏览器环境，回退到 API
-      return getGithubInfosByUsernameAPI(username)
-    }
-
-    const doc = parser.parseFromString(html, 'text/html')
-
-    // 提取用户信息
-    const userInfo: any = {
-      login: username,
-      name: null,
-      bio: null,
-      location: null,
-      blog: null,
-      html_url: url,
-      avatar_url: `https://github.com/${username}.png`,
-      followers: 0,
-      following: 0,
-      public_repos: 0,
-    }
-
-    // 提取名称
-    const nameEl = doc.querySelector('span[itemprop="name"]')
-      || doc.querySelector('.p-name')
-      || doc.querySelector('h1[class*="name"]')
-    if (nameEl)
-      userInfo.name = nameEl.textContent?.trim() || null
-
-    // 提取简介
-    const bioEl = doc.querySelector('div[data-bio-text]')
-      || doc.querySelector('.p-note')
-      || doc.querySelector('[class*="bio"]')
-    if (bioEl)
-      userInfo.bio = bioEl.textContent?.trim() || null
-
-    // 提取位置
-    const locationEl = doc.querySelector('span[itemprop="homeLocation"]')
-      || doc.querySelector('[class*="location"]')
-    if (locationEl)
-      userInfo.location = locationEl.textContent?.trim() || null
-
-    // 提取头像
-    const avatarEl = doc.querySelector(`img[alt*="${username}"]`)
-      || doc.querySelector('img.avatar')
-      || doc.querySelector('[class*="avatar"] img')
-    if (avatarEl)
-      userInfo.avatar_url = avatarEl.getAttribute('src') || userInfo.avatar_url
-
-    // 提取关注者和关注数
-    const statsEls = doc.querySelectorAll('[class*="Counter"]')
-    statsEls.forEach((el) => {
-      const text = el.textContent?.trim() || ''
-      const num = Number.parseInt(text.replace(/,/g, '')) || 0
-      const label = el.closest('a')?.getAttribute('aria-label') || ''
-
-      if (label.includes('followers') || label.includes('关注者'))
-        userInfo.followers = num
-      else if (label.includes('following') || label.includes('关注中'))
-        userInfo.following = num
-      else if (label.includes('repositories') || label.includes('仓库'))
-        userInfo.public_repos = num
-    })
-
-    // 提取网站链接
-    const blogEl = doc.querySelector('a[rel="me"]')
-      || doc.querySelector('[class*="website"] a')
-    if (blogEl)
-      userInfo.blog = blogEl.getAttribute('href') || null
-
-    return userInfo
-  }
-  catch (error: any) {
-    // 如果爬取失败，回退到 API
-    if (error.message?.includes('CORS') || error.message?.includes('Failed to fetch'))
-      return getGithubInfosByUsernameAPI(username)
-
-    throw error
-  }
-}
-
-// 备用方案：使用 API（如果爬取失败）
-async function getGithubInfosByUsernameAPI(username: string) {
-  const url = `https://api.github.com/users/${username}`
-  const response = await fetch(url)
-  if (!response.ok)
-    throw new Error(`GitHub API 错误: ${response.status} ${response.statusText}`)
-
-  const data = await response.json()
-  return data
-}
 
 export function handlerGitHubAt(): MagicLinkHandler {
   return {
@@ -206,9 +61,8 @@ export function handlerGitHubAt(): MagicLinkHandler {
       if (!loginAt.startsWith('@'))
         return false
 
+      // 从索引1开始截取到末尾，去掉第一个字符(@)
       const login = loginAt.slice(1)
-      // 注意：markdown-it 的 inline ruler 是同步的，不能在这里异步获取数据
-      // 数据获取将在客户端通过 JavaScript 完成
       return {
         text: text || login.toUpperCase(),
         link: link || `https://github.com/${login}`,
@@ -238,17 +92,25 @@ export function parseMagicLink(content: string, handlers: MagicLinkHandler[]) {
 export default function MarkdownItMagicLink(md: MarkdownIt, options: MarkdownItMagicLinkOptions = {}) {
   const {
     handlers = [
-      handlerLink(options),
       handlerGitHubAt(),
     ],
+    githubToken,
   } = options
 
+  // 存储 GitHub token 到模块级别变量
+  if (githubToken)
+    globalGitHubToken = githubToken
+
   md.inline.ruler.before('text', 'magic-link', (state, silent) => {
+    // state.src: 完整的markdown源文本
+    // state.pos: 当前解析的位置
     if (state.src.charCodeAt(state.pos) !== '{'.charCodeAt(0))
       return false
-
+    // 从当前位置开始截取到末尾
     const starts = state.src.slice(state.pos)
+    // 匹配正则表达式
     const match = starts.match(reCapture)
+    // 如果匹配失败，返回false
     if (!match)
       return false
 
@@ -265,14 +127,20 @@ export default function MarkdownItMagicLink(md: MarkdownIt, options: MarkdownItM
         ...parsed,
       } as ResolvedMagicLink
 
+      // 使用markdown-it的normalizeLink方法，将链接转换为标准格式
       resolved.link = state.md.normalizeLink(parsed.link)
+      // 添加类名
       resolved.class.push('markdown-magic-link', `markdown-magic-link-${parsed.type}`)
+      // 如果text为空，则使用链接的域名作为text
       resolved.text ||= resolved.link.replace(reHtmlProtocol, '')
+      // 如果imageUrl为空，则使用favicon.yandex.net的favicon
       resolved.imageUrl ||= `https://favicon.yandex.net/favicon/${new URL(resolved.link || '').hostname}`
 
+      // 处理postprocess
       for (const handler of handlers)
         resolved = handler.postprocess?.(resolved) || resolved
 
+      // 处理imageOverrides
       for (const [regex, value] of options.imageOverrides || []) {
         if (typeof regex === 'string' ? resolved.link === regex : resolved.link.match(regex)) {
           resolved.imageUrl = value
@@ -280,37 +148,37 @@ export default function MarkdownItMagicLink(md: MarkdownIt, options: MarkdownItM
         }
       }
 
-      const githubLogin = resolved.type === 'github-at'
-        ? resolved.link.replace('https://github.com/', '').split('/')[0]
+      // 检测是否是 GitHub 用户链接
+      const githubUserMatch = resolved.link.match(reGitHubScope)
+      const githubUsername = githubUserMatch && !GITHUB_SPECIAL_ROUTES.includes(githubUserMatch[1])
+        ? githubUserMatch[1]
         : null
 
-      const linkId = githubLogin ? `magic-link-${githubLogin}-${Math.random().toString(36).substr(2, 9)}` : null
-
+      // 创建<a>开始标签
       const token_o = state.push('link_open', 'a', 1)
-      token_o.attrs = [
+      const attrs: [string, string][] = [
         ['href', resolved.link],
         ['class', resolved.class.join(' ')],
       ]
-      if (githubLogin) {
-        token_o.attrs.push(['data-github-user', githubLogin])
-        token_o.attrs.push(['data-magic-link-id', linkId || ''])
-      }
+
+      // 如果是 GitHub 用户链接，添加 data-github-user 属性
+      if (githubUsername)
+        attrs.push(['data-github-user', githubUsername])
+
+      token_o.attrs = attrs
       token_o.info = 'auto'
 
+      // 创建图标span标签
       const token_i = state.push('html_inline', '', 0)
       token_i.content = `<span class="markdown-magic-link-image" style="background-image: url('${resolved.imageUrl}');"></span>`
 
+      // 创建链接文本
       const token_t = state.push('text', '', 0)
       token_t.content = resolved.text
 
+      // 创建<a>结束标签
       const token_c = state.push('link_close', 'a', -1)
       token_c.info = 'auto'
-
-      // 如果是 GitHub @mention，添加隐藏的卡片容器
-      if (githubLogin && linkId) {
-        const card_token = state.push('html_inline', '', 0)
-        card_token.content = `<div id="${linkId}-card" class="markdown-magic-card" style="display: none; position: absolute; z-index: 1000; margin-top: 5px;"></div>`
-      }
     }
 
     state.pos += fullMatch.length - tailingChar.length
@@ -318,163 +186,318 @@ export default function MarkdownItMagicLink(md: MarkdownIt, options: MarkdownItM
   })
 }
 
-// HTML 转义辅助函数
-function escapeHtml(text: string): string {
-  const div = document.createElement('div')
-  div.textContent = text
-  return div.innerHTML
+/**
+ * GitHub 用户信息接口
+ */
+export interface GitHubUserInfo {
+  login: string
+  id: number
+  avatar_url: string
+  html_url: string
+  name: string | null
+  company: string | null
+  blog: string | null
+  location: string | null
+  email: string | null
+  bio: string | null
+  public_repos: number
+  public_gists: number
+  followers: number
+  following: number
+  created_at: string
+  updated_at: string
 }
 
-// 客户端辅助函数：初始化 GitHub 链接的悬停卡片功能
-export function initGithubCardHover(container: HTMLElement | Document = document) {
-  const links = container.querySelectorAll('a[data-github-user]') as NodeListOf<HTMLElement>
+/**
+ * 爬取 GitHub 个人信息
+ * @param username GitHub 用户名
+ * @param token GitHub Personal Access Token (可选，如果不提供则使用插件初始化时设置的 token)
+ * @returns Promise<GitHubUserInfo | null> 返回用户信息，失败返回 null
+ */
+export async function fetchGitHubUserInfo(username: string, token?: string): Promise<GitHubUserInfo | null> {
+  try {
+    // 检查是否在浏览器环境
+    if (typeof fetch === 'undefined') {
+      console.warn('fetch is not available, cannot fetch GitHub user info')
+      return null
+    }
 
+    // 清理用户名（移除 @ 符号和多余空格）
+    const cleanUsername = username.replace(/^@/, '').trim()
+
+    if (!cleanUsername) {
+      console.warn('Invalid username')
+      return null
+    }
+
+    // 构建请求头
+    const headers: HeadersInit = {
+      Accept: 'application/vnd.github.v3+json',
+    }
+
+    // 使用传入的 token 或模块级别的 token
+    const authToken = token || globalGitHubToken
+    if (authToken)
+      headers.Authorization = `token ${authToken}`
+
+    // 调用 GitHub API
+    const response = await fetch(`https://api.github.com/users/${cleanUsername}`, {
+      headers,
+    })
+
+    // 检查响应状态
+    if (!response.ok) {
+      if (response.status === 404) {
+        console.warn(`GitHub user "${cleanUsername}" not found`)
+        return null
+      }
+      throw new Error(`GitHub API error: ${response.status} ${response.statusText}`)
+    }
+
+    // 解析 JSON 数据
+    const data = await response.json() as GitHubUserInfo
+    return data
+  }
+  catch (error) {
+    console.error('Error fetching GitHub user info:', error)
+    return null
+  }
+}
+
+/**
+ * 初始化悬停卡片功能
+ * 创建独立的卡片元素并绑定事件监听器，支持 GitHub 用户信息展示
+ */
+
+// ****1. initHoverCard()被调用****
+export function initHoverCard() {
+  // 检查是否在浏览器环境
+  if (typeof document === 'undefined')
+    return
+
+  // 检查卡片是否已存在
+  let hoverCard = document.getElementById('markdown-magic-hover-card')
+
+  // 如果不存在，创建卡片元素
+  if (!hoverCard) {
+    hoverCard = document.createElement('div')
+    hoverCard.id = 'markdown-magic-hover-card'
+    hoverCard.className = 'markdown-magic-hover-card'
+    // 将创建的悬停卡片元素追加到页面的<body></body>末尾
+    document.body.appendChild(hoverCard)
+
+    // 添加样式（如果还没有）
+    if (!document.getElementById('markdown-magic-hover-card-style')) {
+      const style = document.createElement('style')
+      style.id = 'markdown-magic-hover-card-style'
+      style.textContent = `
+        .markdown-magic-hover-card {
+          display: none;
+          position: fixed;
+          z-index: 10000;
+          padding: 0;
+          background: white;
+          border-radius: 8px;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+          pointer-events: none;
+          min-width: 280px;
+          max-width: 320px;
+          overflow: hidden;
+        }
+        .markdown-magic-hover-card.show {
+          display: block;
+        }
+        .markdown-magic-hover-card.loading {
+          padding: 16px;
+          text-align: center;
+          color: #666;
+        }
+        .markdown-magic-hover-card-content {
+          padding: 16px;
+        }
+        .markdown-magic-hover-card-header {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          margin-bottom: 12px;
+        }
+        .markdown-magic-hover-card-avatar {
+          width: 48px;
+          height: 48px;
+          border-radius: 50%;
+          flex-shrink: 0;
+        }
+        .markdown-magic-hover-card-info {
+          flex: 1;
+          min-width: 0;
+        }
+        .markdown-magic-hover-card-name {
+          font-size: 16px;
+          font-weight: 600;
+          color: #24292f;
+          margin: 0 0 4px 0;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .markdown-magic-hover-card-username {
+          font-size: 14px;
+          color: #656d76;
+          margin: 0;
+        }
+        .markdown-magic-hover-card-location {
+          font-size: 12px;
+          color: #656d76;
+          margin: 4px 0 0 0;
+          display: flex;
+          align-items: center;
+          gap: 4px;
+        }
+        .markdown-magic-hover-card-bio {
+          font-size: 14px;
+          color: #24292f;
+          margin: 0 0 12px 0;
+          line-height: 1.5;
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+        .markdown-magic-hover-card-stats {
+          display: flex;
+          gap: 16px;
+          font-size: 12px;
+          color: #656d76;
+          padding-top: 12px;
+          border-top: 1px solid #d0d7de;
+        }
+        .markdown-magic-hover-card-stat {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+        }
+        .markdown-magic-hover-card-error {
+          padding: 16px;
+          color: #d1242f;
+          font-size: 14px;
+        }
+      `
+
+      // 将样式标签添加到页面的<head></head>标签中
+      document.head.appendChild(style)
+    }
+  }
+
+  // 查找所有类名为 markdown-magic-link 且带有 data-github-user 属性的链接
+  const links = document.querySelectorAll('.markdown-magic-link[data-github-user]')
+
+  // 移除旧的事件监听器（通过克隆节点）
   links.forEach((link) => {
-    const username = link.getAttribute('data-github-user')
-    const linkId = link.getAttribute('data-magic-link-id')
+    const newLink = link.cloneNode(true)
+    link.parentNode?.replaceChild(newLink, link)
+  })
 
-    if (!username || !linkId)
+  // 重新查找链接并绑定事件
+  const freshLinks = document.querySelectorAll('.markdown-magic-link[data-github-user]')
+
+  // ****2. 遍历所有Github用户链接****
+  freshLinks.forEach((link) => {
+    const username = link.getAttribute('data-github-user')
+    if (!username)
       return
 
-    const cardId = `${linkId}-card`
-    let cardElement: HTMLElement | null = null
+    let timeoutId: number | null = null
     let isLoading = false
-    let userInfoCache: any = null
 
-    // 渲染卡片内容
-    const renderCard = (card: HTMLElement, userInfo: any) => {
-      const name = userInfo.name || userInfo.login
-      const bio = userInfo.bio || ''
-      const location = userInfo.location || ''
-      const blog = userInfo.blog || ''
-      const followers = userInfo.followers || 0
-      const following = userInfo.following || 0
-      const publicRepos = userInfo.public_repos || 0
-      const avatarUrl = userInfo.avatar_url || `https://github.com/${username}.png`
-
-      card.innerHTML = `
-        <div class="markdown-magic-card__1">
-          <img src="${avatarUrl}" alt="${username}" class="markdown-magic-card__1-img" style="width: 64px; height: 64px; border-radius: 50%;">
-          <div style="flex: 1;">
-            <div class="markdown-magic-card__1-name">${escapeHtml(name)}</div>
-            <div style="color: #666; font-size: 14px; margin-top: 4px;">@${username}</div>
-            ${bio ? `<div style="margin-top: 8px; color: #555; font-size: 14px;">${escapeHtml(bio)}</div>` : ''}
-            ${location ? `<div style="margin-top: 4px; color: #666; font-size: 13px;">📍 ${escapeHtml(location)}</div>` : ''}
-            ${blog ? `<div style="margin-top: 4px; color: #0366d6; font-size: 13px;"><a href="${escapeHtml(blog)}" target="_blank" style="color: #0366d6; text-decoration: none;">🔗 ${escapeHtml(blog)}</a></div>` : ''}
-            <div style="margin-top: 8px; display: flex; gap: 16px; font-size: 13px; color: #666;">
-              <span><strong>${followers}</strong> followers</span>
-              <span><strong>${following}</strong> following</span>
-              <span><strong>${publicRepos}</strong> repos</span>
-            </div>
-            <div style="margin-top: 8px;" class="card-github">
-              <a href="${userInfo.html_url || `https://github.com/${username}`}" target="_blank" style="color: #0366d6; text-decoration: none; font-size: 13px;">查看 GitHub 主页 →</a>
-            </div>
-          </div>
-        </div>
-      `
-    }
-
-    // 定位卡片位置
-    const positionCard = (linkEl: HTMLElement, card: HTMLElement) => {
-      const rect = linkEl.getBoundingClientRect()
-      const cardRect = card.getBoundingClientRect()
-      const viewportWidth = window.innerWidth
-      const viewportHeight = window.innerHeight
-
-      // 默认显示在链接下方
-      let top = rect.bottom + 5
-      let left = rect.left
-
-      // 如果右侧空间不足，左对齐
-      if (left + cardRect.width > viewportWidth)
-        left = viewportWidth - cardRect.width - 10
-
-      // 如果下方空间不足，显示在上方
-      if (top + cardRect.height > viewportHeight)
-        top = rect.top - cardRect.height - 5
-
-      // 确保不超出左边界
-      if (left < 10)
-        left = 10
-
-      card.style.top = `${top}px`
-      card.style.left = `${left}px`
-    }
-
-    // 创建卡片元素（如果不存在）
-    const ensureCard = () => {
-      if (!cardElement) {
-        cardElement = document.getElementById(cardId)
-        if (!cardElement) {
-          // 如果卡片不存在，创建一个
-          cardElement = document.createElement('div')
-          cardElement.id = cardId
-          cardElement.className = 'markdown-magic-card'
-          cardElement.style.cssText = 'display: none; position: absolute; z-index: 1000; margin-top: 5px;'
-          // 插入到链接后面
-          link.parentNode?.insertBefore(cardElement, link.nextSibling)
-        }
-      }
-      return cardElement
-    }
-
-    // 显示卡片
-    const showCard = async () => {
-      const card = ensureCard()
-      if (!card)
-        return
-
-      // 如果已有缓存，直接显示
-      if (userInfoCache) {
-        renderCard(card, userInfoCache)
-        positionCard(link, card)
-        card.style.display = 'block'
-        return
-      }
-
-      // 如果正在加载，不重复请求
-      if (isLoading)
-        return
-
-      isLoading = true
+    // ****3. 绑定鼠标进入事件****
+    // 鼠标移入链接时触发
+    link.addEventListener('mouseenter', () => {
+      // 用于获取链接元素在视口中的位置和尺寸信息
+      const rect = link.getBoundingClientRect()
 
       // 显示加载状态
-      card.innerHTML = '<div style="padding: 15px; text-align: center; color: #666;">加载中...</div>'
-      card.style.display = 'block'
-      positionCard(link, card)
+      hoverCard!.innerHTML = '<div class="markdown-magic-hover-card loading">加载中...</div>'
+      hoverCard!.classList.add('show', 'loading')
+      // 链接的水平中心的位置 将卡片的左边缘定位到链接的水平中心
+      hoverCard!.style.left = `${rect.left + rect.width / 2}px`
+      // 链接上方8像素的位置 将卡片的上边缘定位到链接上方 8 像素
+      hoverCard!.style.top = `${rect.top - 8}px`
+      // 将卡片向左移动自身宽度的 50%，向上移动自身高度的 100%
+      hoverCard!.style.transform = 'translate(-50%, -100%)'
 
-      try {
-        // 调用 getGithubInfosByUsername 获取用户信息
-        const userInfo = await getGithubInfosByUsername(username)
-        userInfoCache = userInfo
-        renderCard(card, userInfo)
+      // 延迟加载，避免鼠标快速划过时频繁请求
+      timeoutId = window.setTimeout(async () => {
+        if (isLoading)
+          return
+        isLoading = true
+
+        try {
+          const userInfo = await fetchGitHubUserInfo(username)
+
+          if (userInfo) {
+            // 格式化统计数据
+            const stats = []
+            /**
+             *       [
+     '<span class="markdown-magic-hover-card-stat"><strong>1234</strong> followers</span>',
+     '<span class="markdown-magic-hover-card-stat"><strong>567</strong> following</span>',
+     '<span class="markdown-magic-hover-card-stat"><strong>89</strong> repositories</span>'
+   ]
+             */
+            if (userInfo.followers > 0)
+              stats.push(`<span class="markdown-magic-hover-card-stat"><strong>${userInfo.followers}</strong> followers</span>`)
+
+            if (userInfo.following > 0)
+              stats.push(`<span class="markdown-magic-hover-card-stat"><strong>${userInfo.following}</strong> following</span>`)
+
+            if (userInfo.public_repos > 0)
+              stats.push(`<span class="markdown-magic-hover-card-stat"><strong>${userInfo.public_repos}</strong> repositories</span>`)
+
+            hoverCard!.innerHTML = `
+              <div class="markdown-magic-hover-card-content">
+                <div class="markdown-magic-hover-card-header">
+                  <img src="${userInfo.avatar_url}" alt="${userInfo.login}" class="markdown-magic-hover-card-avatar">
+                  <div class="markdown-magic-hover-card-info">
+                    <h4 class="markdown-magic-hover-card-name">${userInfo.name || userInfo.login}</h4>
+                    <p class="markdown-magic-hover-card-username">@${userInfo.login}</p>
+                    ${userInfo.location ? `<p class="markdown-magic-hover-card-location">📍 ${userInfo.location}</p>` : ''}
+                  </div>
+                </div>
+                ${userInfo.bio ? `<p class="markdown-magic-hover-card-bio">${userInfo.bio}</p>` : ''}
+                ${stats.length > 0 ? `<div class="markdown-magic-hover-card-stats">${stats.join('')}</div>` : ''}
+              </div>
+            `
+          }
+          else {
+            hoverCard!.innerHTML = '<div class="markdown-magic-hover-card-error">无法获取用户信息</div>'
+          }
+        }
+        catch (error) {
+          hoverCard!.innerHTML = '<div class="markdown-magic-hover-card-error">加载失败</div>'
+          console.error('Error loading GitHub user info:', error)
+        }
+        finally {
+          isLoading = false
+          hoverCard!.classList.remove('loading')
+        }
+      }, 300) // 300ms 延迟
+    })
+
+    // 鼠标移出链接时触发
+    link.addEventListener('mouseleave', () => {
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId)
+        timeoutId = null
       }
-      catch (error: any) {
-        card.innerHTML = `<div style="padding: 15px; color: #d73a49;">加载失败: ${error.message || '未知错误'}</div>`
-      }
-      finally {
-        isLoading = false
-      }
-    }
+      isLoading = false
+      hoverCard!.classList.remove('show', 'loading')
+    })
 
-    // 隐藏卡片
-    const hideCard = () => {
-      if (cardElement)
-        cardElement.style.display = 'none'
-    }
-
-    // 添加鼠标事件
-    link.addEventListener('mouseenter', showCard)
-    link.addEventListener('mouseleave', hideCard)
-
-    // 当窗口大小改变时重新定位
-    let resizeTimer: any
-    window.addEventListener('resize', () => {
-      clearTimeout(resizeTimer)
-      resizeTimer = setTimeout(() => {
-        if (cardElement && cardElement.style.display !== 'none')
-          positionCard(link, cardElement)
-      }, 100)
+    // 鼠标在链接上移动时触发
+    link.addEventListener('mousemove', () => {
+      const rect = link.getBoundingClientRect()
+      hoverCard!.style.left = `${rect.left + rect.width / 2}px`
+      hoverCard!.style.top = `${rect.top - 8}px`
     })
   })
 }
