@@ -53,9 +53,6 @@ pnpm dev:server
 
 Makes links and `@mentions` in markdown beautiful and interactive.
 
-> [!IMPORTANT]
-> I made this plugin for my personal use - I don't have time to properly polish it yet. I'd suggest you don't use it at this moment, but if you do, be aware of the breakage or refactors might happen anytime.
-
 
 ## License
 
@@ -73,4 +70,5 @@ Makes links and `@mentions` in markdown beautiful and interactive.
 [license-href]: https://github.com/antfu/markdown-it-magic-link/blob/main/LICENSE
 [jsdocs-src]: https://img.shields.io/badge/jsdocs-reference-080f12?style=flat&colorA=080f12&colorB=1fa669
 [jsdocs-href]: https://www.jsdocs.io/package/markdown-it-magic-link
-# markdown-it-github-mention-card
+
+
