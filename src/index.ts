@@ -273,13 +273,18 @@ export async function fetchGitHubUserInfo(username: string, token?: string): Pro
 /**
  * 初始化悬停卡片功能
  * 创建独立的卡片元素并绑定事件监听器，支持 GitHub 用户信息展示
+ * @param token GitHub Personal Access Token (可选，如果不提供则使用插件初始化时设置的 token)
+ *
+ * 注意：在 SSR/SSG 场景下，由于构建时和浏览器端环境分离，
+ * 建议在浏览器端调用时传递 token，例如：initHoverCard('your-github-token')
  */
-
-// ****1. initHoverCard()被调用****
-export function initHoverCard() {
+export function initHoverCard(token?: string) {
   // 检查是否在浏览器环境
   if (typeof document === 'undefined')
     return
+
+  // 优先使用传入的 token，其次使用模块级别的 token
+  const authToken = token || globalGitHubToken
 
   // 检查卡片是否已存在
   let hoverCard = document.getElementById('markdown-magic-hover-card')
@@ -310,6 +315,10 @@ export function initHoverCard() {
           max-width: 320px;
           overflow: hidden;
         }
+        .dark .markdown-magic-hover-card {
+          background: #1f2937;
+          color: #f9fafb;
+        }
         .markdown-magic-hover-card.show {
           display: block;
         }
@@ -317,6 +326,9 @@ export function initHoverCard() {
           padding: 16px;
           text-align: center;
           color: #666;
+        }
+        .dark .markdown-magic-hover-card.loading {
+          color: #9ca3af;
         }
         .markdown-magic-hover-card-content {
           padding: 16px;
@@ -346,10 +358,16 @@ export function initHoverCard() {
           overflow: hidden;
           text-overflow: ellipsis;
         }
+        .dark .markdown-magic-hover-card-name {
+          color: #f9fafb;
+        }
         .markdown-magic-hover-card-username {
           font-size: 14px;
           color: #656d76;
           margin: 0;
+        }
+        .dark .markdown-magic-hover-card-username {
+          color: #9ca3af;
         }
         .markdown-magic-hover-card-location {
           font-size: 12px;
@@ -358,6 +376,9 @@ export function initHoverCard() {
           display: flex;
           align-items: center;
           gap: 4px;
+        }
+        .dark .markdown-magic-hover-card-location {
+          color: #9ca3af;
         }
         .markdown-magic-hover-card-bio {
           font-size: 14px;
@@ -369,6 +390,9 @@ export function initHoverCard() {
           -webkit-box-orient: vertical;
           overflow: hidden;
         }
+        .dark .markdown-magic-hover-card-bio {
+          color: #f9fafb;
+        }
         .markdown-magic-hover-card-stats {
           display: flex;
           gap: 16px;
@@ -376,6 +400,10 @@ export function initHoverCard() {
           color: #656d76;
           padding-top: 12px;
           border-top: 1px solid #d0d7de;
+        }
+        .dark .markdown-magic-hover-card-stats {
+          color: #9ca3af;
+          border-top-color: #374151;
         }
         .markdown-magic-hover-card-stat {
           display: flex;
@@ -386,6 +414,9 @@ export function initHoverCard() {
           padding: 16px;
           color: #d1242f;
           font-size: 14px;
+        }
+        .dark .markdown-magic-hover-card-error {
+          color: #f85149;
         }
       `
 
@@ -406,7 +437,7 @@ export function initHoverCard() {
   // 重新查找链接并绑定事件
   const freshLinks = document.querySelectorAll('.markdown-magic-link[data-github-user]')
 
-  // ****2. 遍历所有Github用户链接****
+  // 遍历所有Github用户链接
   freshLinks.forEach((link) => {
     const username = link.getAttribute('data-github-user')
     if (!username)
@@ -415,7 +446,7 @@ export function initHoverCard() {
     let timeoutId: number | null = null
     let isLoading = false
 
-    // ****3. 绑定鼠标进入事件****
+    // 绑定鼠标进入事件
     // 鼠标移入链接时触发
     link.addEventListener('mouseenter', () => {
       // 用于获取链接元素在视口中的位置和尺寸信息
@@ -438,18 +469,12 @@ export function initHoverCard() {
         isLoading = true
 
         try {
-          const userInfo = await fetchGitHubUserInfo(username)
+          // 使用传入的 token 或模块级别的 token
+          const userInfo = await fetchGitHubUserInfo(username, authToken)
 
           if (userInfo) {
             // 格式化统计数据
             const stats = []
-            /**
-             *       [
-     '<span class="markdown-magic-hover-card-stat"><strong>1234</strong> followers</span>',
-     '<span class="markdown-magic-hover-card-stat"><strong>567</strong> following</span>',
-     '<span class="markdown-magic-hover-card-stat"><strong>89</strong> repositories</span>'
-   ]
-             */
             if (userInfo.followers > 0)
               stats.push(`<span class="markdown-magic-hover-card-stat"><strong>${userInfo.followers}</strong> followers</span>`)
 
